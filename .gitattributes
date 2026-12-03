@@ -1,0 +1,30 @@
+# LF in the repository and on every checkout. The wiki is published from the
+# same generator the gateway repository uses, so its files follow the same
+# normalization: a CRLF blob renames every line in every future diff.
+* text=auto eol=lf
+
+*.go text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.svg text eol=lf
+*.txt text eol=lf
+*.mod text eol=lf
+*.sum text eol=lf
+*.sh text eol=lf
+
+# Explicit binary: `text=auto` sniffs bytes, and an unlucky sequence in an icon
+# would turn it into a permanently damaged text diff.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.pdf binary

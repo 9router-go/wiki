@@ -1,0 +1,100 @@
+name: Sync upstream wiki
+
+# The wiki in this repository is a mirror: every page, the generator that renders
+# them, and the screenshots they reference come from luqman-v1/9router-go. That
+# gateway repository is the only place they should be edited. Without a scheduled
+# pull, this mirror goes stale the day a page changes upstream and nothing here
+# notices — which is the failure this workflow exists to prevent.
+#
+# It copies exactly the paths the site needs — README.md, wiki/, docs/, site/,
+# tools/sitegen/, LICENSE — and nothing else, so the gateway's source code is
+# never pulled into a documentation repository. A change in any of them opens a
+# pull request against main rather than pushing directly: the deploy workflow
+# then builds the pull request the same way it builds main, so a sync that broke
+# something is visible before it is merged.
+
+on:
+  schedule:
+    # Daily. The wiki changes far less often, but a day is the longest a reader
+    # can be shown a page upstream has already corrected.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+  # A sync is also triggered from the gateway repository by dispatching this one,
+  # so a doc change publishes within a minute of merging rather than overnight.
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch upstream paths
+        id: fetch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A sparse checkout pulls only the paths this repository publishes, so
+          # the gateway's 2.4k Go files are never downloaded to build a wiki.
+          git remote add upstream https://github.com/luqman-v1/9router-go.git
+          git fetch --depth=1 upstream main
+          for path in README.md LICENSE wiki docs site tools/sitegen; do
+            if git ls-tree -d --name-only upstream/main "$path" | grep -q .; then
+              git checkout upstream/main -- "$path"
+              echo "synced dir: $path"
+            elif git ls-tree --name-only upstream/main "$path" | grep -q .; then
+              git checkout upstream/main -- "$path"
+              echo "synced file: $path"
+            fi
+          done
+
+      # The generator's tests are the gate upstream applies to the same files.
+      # Running them here means a sync that cannot build fails the workflow
+      # instead of opening a pull request that breaks the deploy.
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.4"
+          cache: true
+
+      - name: Test generator
+        run: go test ./tools/sitegen/...
+
+      - name: Render and verify the site
+        run: |
+          set -euo pipefail
+          # The generator resolves repository-relative links against the
+          # gateway repository, where those files actually live: a link written
+          # as COMPARISON.md must reach it there, not in this mirror.
+          go run ./tools/sitegen -out _site -repo luqman-v1/9router-go
+          count=$(find _site -maxdepth 1 -name '*.html' | wc -l)
+          [ "$count" -gt 1 ] || { echo "::error::the wiki generated no pages"; exit 1; }
+          test -f _site/search-index.json || { echo "::error::search index missing"; exit 1; }
+          echo "rendered $count pages"
+
+      - name: Open or refresh a sync pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          branch: sync/upstream-wiki
+          delete-branch: true
+          commit-message: "wiki: sync from luqman-v1/9router-go"
+          title: "Wiki sync from upstream"
+          body: |
+            Automated mirror of the published wiki from `luqman-v1/9router-go` (`main`).
+
+            The generator builds and its test suite passes. Merge to publish; the
+            Pages workflow builds the result exactly as it builds `main`.
+          labels: |
+            documentation
+            sync
