@@ -1,0 +1,8 @@
+# The generated site: built by tools/sitegen and published by the Pages
+# workflow, so it is never committed.
+_site/
+
+# Go build artifacts.
+*.exe
+*.test
+*.out
