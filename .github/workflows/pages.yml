@@ -31,7 +31,11 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # contents: write lets the build commit a regenerated wiki/team.md back to
+  # main when the contributors list moved. The push carries GITHUB_TOKEN, which
+  # by design does not re-trigger workflows, so this cannot loop. `read` here
+  # fails that step with "Permission to ... denied to github-actions[bot]".
+  contents: write
   pages: write
   id-token: write
 
