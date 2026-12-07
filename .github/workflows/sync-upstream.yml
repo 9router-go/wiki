@@ -19,14 +19,8 @@ on:
     # can be shown a page upstream has already corrected.
     - cron: "17 4 * * *"
   workflow_dispatch:
-  # The gateway's release workflow dispatches `gateway-release` with the tag it
-  # just published. A release is exactly when the docs a reader is handed must
-  # match the binaries they just downloaded, so the mirror is refreshed on the
-  # tag rather than waiting for the next cron. Both channels dispatch: the
-  # payload's `channel` only says which kind of tag it is, and the pages are the
-  # same pages.
-  repository_dispatch:
-    types: [gateway-release]
+  # A sync is also triggered from the gateway repository by dispatching this one,
+  # so a doc change publishes within a minute of merging rather than overnight.
 
 permissions:
   contents: write
@@ -50,36 +44,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          git remote add upstream https://github.com/luqman-v1/9router-go.git 2>/dev/null \
-            || git remote set-url upstream https://github.com/luqman-v1/9router-go.git
           # A sparse checkout pulls only the paths this repository publishes, so
           # the gateway's 2.4k Go files are never downloaded to build a wiki.
-          # A release dispatch names the tag it is about, so the mirror copies
-          # the docs as they stood at that release, not whatever `main` has
-          # grown since. Every other trigger mirrors `main`.
-          REF=main
-          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            REF="${{ github.event.client_payload.tag }}"
-            if [ -z "$REF" ]; then
-              echo "::error::the gateway-release dispatch carried no tag"
-              exit 1
-            fi
-            echo "mirroring the released tag $REF"
-          else
-            echo "mirroring main"
-          fi
-          # One local ref for either kind: a tag by refspec, a branch by name,
-          # both forced into refs/remotes/upstream/ref so the ls-tree/checkout
-          # below has a single name to use. `+` overwrites a previous fetch.
-          git fetch --depth=1 upstream "+refs/tags/${REF}:refs/remotes/upstream/ref" 2>/dev/null \
-            || git fetch --depth=1 upstream "+${REF}:refs/remotes/upstream/ref"
-          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+          git remote add upstream https://github.com/luqman-v1/9router-go.git
+          git fetch --depth=1 upstream main
           for path in README.md LICENSE wiki docs site tools/sitegen; do
-            if git ls-tree -d --name-only refs/remotes/upstream/ref "$path" | grep -q .; then
-              git checkout refs/remotes/upstream/ref -- "$path"
+            if git ls-tree -d --name-only upstream/main "$path" | grep -q .; then
+              git checkout upstream/main -- "$path"
               echo "synced dir: $path"
-            elif git ls-tree --name-only refs/remotes/upstream/ref "$path" | grep -q .; then
-              git checkout refs/remotes/upstream/ref -- "$path"
+            elif git ls-tree --name-only upstream/main "$path" | grep -q .; then
+              git checkout upstream/main -- "$path"
               echo "synced file: $path"
             fi
           done
@@ -114,11 +88,10 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           branch: sync/upstream-wiki
           delete-branch: true
-          commit-message: "wiki: sync from luqman-v1/9router-go (${{ steps.fetch.outputs.ref }})"
-          title: "Wiki sync from upstream (${{ steps.fetch.outputs.ref }})"
+          commit-message: "wiki: sync from luqman-v1/9router-go"
+          title: "Wiki sync from upstream"
           body: |
-            Automated mirror of the published wiki from `luqman-v1/9router-go`
-            (`${{ steps.fetch.outputs.ref }}`).
+            Automated mirror of the published wiki from `luqman-v1/9router-go` (`main`).
 
             The generator builds and its test suite passes. Merge to publish; the
             Pages workflow builds the result exactly as it builds `main`.
